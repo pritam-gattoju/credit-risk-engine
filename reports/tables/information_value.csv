@@ -1,0 +1,14 @@
+,feature,iv,n_bins,strength
+0,loan_to_income,0.1446465359010313,10,Medium
+1,term_months,0.12919437216830992,2,Medium
+2,revol_util,0.07706868828520555,11,Weak
+3,dti,0.0742507824797065,10,Weak
+4,annual_inc,0.06661274624175857,9,Weak
+5,purpose,0.0350324732454376,10,Weak
+6,verification_status,0.02543683168305551,2,Weak
+7,loan_amnt,0.02436085138752484,7,Weak
+8,home_ownership,0.01639299812036392,4,Useless
+9,total_acc,0.012499416324294793,11,Useless
+10,emp_length,0.010073344274160087,4,Useless
+11,longest_credit_length,0.0069076229440878404,9,Useless
+12,delinq_2yrs,0.0002523557290944128,2,Useless

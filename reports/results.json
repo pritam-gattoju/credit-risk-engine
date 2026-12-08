@@ -1,0 +1,41 @@
+{
+  "n_loans": 163983,
+  "default_rate": 0.18304336425117237,
+  "test_exposure_$m": 429.2169,
+  "scorecard_auc": 0.6705724201172285,
+  "scorecard_gini": 0.341144840234457,
+  "scorecard_ks": 0.2512842382023639,
+  "challenger_auc": 0.6850818202652549,
+  "challenger_gini": 0.37016364053050976,
+  "auc_gain": 0.014541709734814645,
+  "auc_gain_ci": [
+    0.011442490879520756,
+    0.017782731673870764
+  ],
+  "hosmer_lemeshow_p": 0.8217721534075428,
+  "psi_train_test": 0.0005239468659975135,
+  "predicted_lifetime_el_$m": 49.172428500112005,
+  "realised_lifetime_loss_$m": 50.03603276725051,
+  "basel_capital_$m": 50.235169389294455,
+  "rwa_$m": 627.9396173661806,
+  "mc": {
+    "Expected loss": 19.832,
+    "VaR 95%": 34.966,
+    "VaR 99%": 43.767,
+    "VaR 99.9%": 55.695,
+    "Expected shortfall 99.9%": 60.411,
+    "Economic capital (VaR99.9 - EL)": 35.863,
+    "Basel IRB capital": 50.235
+  },
+  "best_decline_rate": 0.02,
+  "features_in_scorecard": [
+    "term_months",
+    "annual_inc",
+    "dti",
+    "revol_util",
+    "loan_to_income",
+    "purpose",
+    "verification_status"
+  ],
+  "runtime_s": 15.7
+}
