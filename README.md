@@ -1,10 +1,13 @@
 # Consumer Loan Credit Risk Engine
-### PD scorecard · Expected loss (CECL) · Basel IRB capital · Macro stress testing · Approval strategy
+### PD scorecard · Expected loss (CECL) · Basel IRB capital · Fed 2026 stress test · Approval strategy
 
 An end-to-end, bank-style credit risk framework built on **163,983 real Lending Club consumer loans**. It predicts who
 defaults, turns those probabilities into dollar losses and regulatory capital, stress-tests the book under recession
-scenarios, and ends with a **business recommendation**: a pricing-aware approval policy that lifts return on capital from
+scenarios (including the **Federal Reserve's 2026 supervisory stress test**), and ends with a **business recommendation**: a pricing-aware approval policy that lifts return on capital from
 **24.8% to 32.6%**.
+
+> ### ▶ [Open the live interactive dashboard](https://pritam-gattoju.github.io/credit-risk-engine/)
+> Drag the recession severity, LGD and approval policy and watch losses, Basel capital and the Fed stress test recalculate.
 
 > **Author:** Sai Pritam Gattoju · [LinkedIn](https://www.linkedin.com/in/pritamgattoju)
 > **Stack:** Python (pandas, statsmodels, scikit-learn, LightGBM, SHAP, SciPy) · Excel (live-formula risk model)
@@ -22,7 +25,8 @@ scenarios, and ends with a **business recommendation**: a pricing-aware approval
 | **Basel IRB capital** | **$50.2M** (RWA $628M, 146% RWA density) |
 | **Monte Carlo (50,000 paths)** | EL $19.8M · VaR 99.9% $55.7M · Expected Shortfall $60.4M |
 | **Extreme 1-in-100 stress** | Lifetime loss rises from 11.5% to 25.9%; capital still covers the extra 12-month loss **2.1x** |
-| **Recommended policy** | Price-aware approvals: keep 66% of volume and 88% of profit while using **36% less capital** ($18M released) |
+| **Fed 2026 severely adverse (9 quarters)** | Unemployment to 10% → losses of **$104M** vs $56M pre-provision revenue; **95% of capital consumed** |
+| **Recommended policy** | Price-aware approvals: keep 66% of volume and 88% of profit while using **36% less capital**, and it ends the Fed stress test with **6x more capital left** ($14.0M vs $2.3M) |
 
 ![Strategy comparison](reports/figures/10_strategy_comparison.png)
 
@@ -34,7 +38,7 @@ A lender's credit team has four jobs, and this project does each one:
 
 1. **Rank risk.** Who is likely to default? → *PD scorecard + ML challenger*
 2. **Price risk.** What will this book lose? → *Expected loss = PD × LGD × EAD (CECL-style lifetime allowance)*
-3. **Survive risk.** How much capital does it need, and does it hold up in a recession? → *Basel IRB capital, Vasicek stress test, Monte Carlo VaR*
+3. **Survive risk.** How much capital does it need, and does it hold up in a recession? → *Basel IRB capital, Vasicek stress test, Monte Carlo VaR, Fed 2026 DFAST scenarios*
 4. **Profit from risk.** Who should we approve? → *RAROC, break-even pricing, cut-off and strategy backtest*
 
 ## Methodology
@@ -106,6 +110,29 @@ table), and a paired-bootstrap confidence interval on the AUC difference.
 | Severe (1-in-25) | 13.5% | $93M | 21.6% | 2.9x |
 | Extreme (1-in-100) | 16.2% | $111M | 25.9% | 2.1x |
 
+
+### 7b. Federal Reserve 2026 supervisory stress test (`macro.py`)
+This section shows how a DFAST/CCAR team translates the Fed's macro scenario into portfolio losses.
+- **Scenarios:** the Fed's final 2026 **baseline** and **severely adverse** unemployment paths (peak 10% in 2027Q3), from
+  the Federal Reserve Board's *2026 Stress Test Scenarios*, Tables 3.A and 4.A.
+- **Satellite model:** a log-linear model of the U.S. consumer-loan charge-off rate (FRED `CORCACBS`) on its own lag, the 4-quarter rise in
+  unemployment and a COVID-stimulus dummy, fitted on 140 quarters (1991–2025) with HAC standard errors. R² = 0.94, and every term has p < 0.001.
+- **Model risk handled explicitly:** a dynamic backtest through 2008–10 shows the model under-predicts crisis charge-offs. A documented
+  **management overlay** (2.6x on the stress increment, calibrated to that backtest) brings the projected peak to 2.8x today's
+  charge-off rate, in line with the 2.9x seen in the financial crisis.
+- **Projection:** 9 quarters (2026Q1–2028Q1) on a constant balance sheet, with pre-provision net revenue (PPNR) offsetting losses, following the DFAST conventions.
+
+![Fed scenarios](reports/figures/11_fed_scenarios.png)
+
+| Fed 2026 scenario | Peak unemployment | 9-qtr credit loss | 9-qtr PPNR | Pre-tax income | Capital left (of $50.2M) |
+|---|---|---|---|---|---|
+| Baseline | 4.6% | $41M | $56M | +$14M | $50.2M |
+| Severely adverse | 10.0% | $104M | $56M | **–$48M** | **$2.3M** |
+| Severely adverse, *price-aware book* | 10.0% | $63M | $45M | –$18M | **$14.0M** (of $32.3M) |
+
+**Takeaway:** Basel minimum capital alone would barely survive the Fed's scenario, which is exactly why the Fed layers a
+*stress capital buffer* on top. The price-aware approval policy is both more profitable and more resilient.
+
 ### 8. Strategy (`risk.py`)
 - Loan-level lifetime P&L covers origination fee, interest, funding cost, servicing cost, credit loss, and a capital charge at a 12% hurdle.
 - **Score cut-off curve:** because Lending Club already prices for risk, the risk-adjusted optimum declines only the worst ~2%.
@@ -125,6 +152,7 @@ stressed losses all reprice. It reconciles to the Python engine within 1%.
 
 ```
 ├── data/raw/lending_club_loans.csv.gz   # 164k loans (public Lending Club data via H2O.ai demo repo)
+├── data/macro/                          # FRED history + Fed 2026 scenario paths (see SOURCES.md)
 ├── src/creditrisk/
 │   ├── config.py        # every assumption in one place
 │   ├── data.py          # cleaning, feature engineering, split
@@ -133,6 +161,7 @@ stressed losses all reprice. It reconciles to the Python engine within 1%.
 │   ├── challenger.py    # LightGBM + SHAP
 │   ├── validation.py    # AUC/Gini/KS, HL test, PSI, gains, bootstrap
 │   ├── risk.py          # EL, EAD, Basel IRB, Vasicek stress, Monte Carlo, RAROC, strategy
+│   ├── macro.py         # Fed 2026 scenarios, charge-off satellite model, DFAST projection
 │   └── plots.py
 ├── notebooks/credit_risk_analysis.ipynb # narrated walkthrough (executed)
 ├── reports/
@@ -140,6 +169,7 @@ stressed losses all reprice. It reconciles to the Python engine within 1%.
 │   ├── tables/                          # every result as CSV
 │   ├── results.json
 │   └── Credit_Risk_Model.xlsx           # live-formula Excel model
+├── docs/index.html                      # interactive dashboard (served by GitHub Pages)
 ├── tests/test_creditrisk.py             # unit tests (Basel formula checked against a hand calculation, etc.)
 ├── run_pipeline.py                      # reproduces everything in ~20 seconds
 ├── build_excel.py · build_notebook.py
@@ -162,8 +192,8 @@ pytest -q                       # unit tests
   survival (hazard) model for the timing of defaults.
 - **No bureau score (FICO)**, which caps discrimination at around 0.34 Gini. Adding bureau attributes typically moves consumer scorecards to 0.45–0.60.
 - **LGD, default timing and costs are assumptions** (see `config.py`), not estimates from recovery data. Each one is a single input that can be stress-tested.
-- **Stress scenarios use factor percentiles** rather than a macro-economic satellite model. The next step is to regress default rates on unemployment and
-  run the Federal Reserve's published CCAR/DFAST scenarios through it.
+- **The satellite model uses one macro driver** (unemployment) and industry-wide charge-offs. A fuller version would add real income and interest rates,
+  fit to the lender's own loss history, and project balance run-off instead of a constant balance sheet.
 
 ---
-*Data: public Lending Club loan data (2007–2015) as distributed in H2O.ai's open-source `app-consumer-loan` demo repository. This is an independent educational project, not affiliated with Lending Club.*
+*Macro data: FRED (UNRATE, CORCACBS) and the Federal Reserve Board's 2026 Stress Test Scenarios. Loan data: public Lending Club loan data (2007–2015) as distributed in H2O.ai's open-source `app-consumer-loan` demo repository. This is an independent educational project, not affiliated with Lending Club.*

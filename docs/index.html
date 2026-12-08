@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit Risk Stress Dashboard</title>
+<meta name="claude:search" content="Interactive credit risk dashboard for a consumer loan book. Move sliders for recession severity, loss given default and approval policy to see expected loss, Basel capital, Federal Reserve 2026 stress test losses and capital remaining recalculate live. Steel control-room styling with charts of charge-off projections and a capital waterfall, similar to a bank stress-testing console.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bank stress-testing console - exact, sober, one alarm colour.
+   IDEA: a risk control-room readout panel; one dominant capital gauge, thin instrument strips.
+   PICTURE: live charge-off projection chart + capital waterfall that react to the sliders.
+   COLOUR and TYPE: steel panel, black ink, white cards, alarm red; Inter Tight 600 headings + Inter.
+   LAYOUT: finding title, control strip, readout row, big chart beside waterfall, then strips. */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--card:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0c0d,#eef1f3);--mute:light-dark(#525a61,#9aa3ab);--line:light-dark(#c3cad0,#2e3439);--red:#e8251a;--blue:light-dark(#1d5fd1,#5b95f0);--grid:light-dark(#e7eaed,#2a2f34)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;margin:0;text-wrap:balance;line-height:1.08}
+h2{font-size:21px;margin-bottom:4px}
+.band{padding:clamp(20px,3.2vw,44px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:18px}
+.note{font-size:13px;color:var(--mute)}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.scroll{overflow-x:auto}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}}
+</style></head><body>
+<style>
+.top{background:#0b0c0d;color:#f1f3f5}
+.top .kick{font-size:14px;color:#aab3bb;margin:0 0 10px}
+.top h1{font-size:clamp(28px,4.2vw,46px);max-width:24ch}
+.top h1 b{color:#ff5a4f;font-weight:600}
+.top p.sub{color:#c9d0d6;max-width:70ch;margin:12px 0 0}
+.ctl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:22px}
+.ctl label{display:block;font-size:13px;color:#aab3bb;margin-bottom:6px}
+.ctl .val{float:right;color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:#e8251a;margin:0}
+.seg{display:flex;border:1px solid #3a4047;border-radius:6px;overflow:hidden}
+.seg button{flex:1;min-height:44px;background:transparent;color:#cfd5da;border:0;font:500 14px Inter,sans-serif;cursor:pointer;padding:0 8px}
+.seg button[aria-pressed=true]{background:#e8251a;color:#fff}
+.seg button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(max-width:900px){.ctl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ctl{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band top"><div class="wrap">
+  <p class="kick">Consumer loan credit risk console · 32,797 loans · $429M exposure</p>
+  <h1 id="headline">Under the Fed's 2026 severe recession, this loan book uses up <b>95%</b> of its capital</h1>
+  <p class="sub">Move the sliders and every figure below is recomputed in your browser from the project's PD buckets, Basel IRB formula and macro stress model. The scenario is the Federal Reserve's 2026 severely adverse unemployment path, scaled to the peak you choose.</p>
+  <div class="ctl">
+    <div><label for="peak">Peak unemployment <span class="val" id="peakv"></span></label><input id="peak" type="range" min="4.6" max="14" step="0.1" value="10"></div>
+    <div><label for="lgd">Loss given default, base <span class="val" id="lgdv"></span></label><input id="lgd" type="range" min="60" max="95" step="1" value="85"></div>
+    <div><label for="lgdd">Loss given default, downturn <span class="val" id="lgddv"></span></label><input id="lgdd" type="range" min="60" max="99" step="1" value="92"></div>
+    <div><label id="polL">Approval policy</label><div class="seg" role="group" aria-labelledby="polL"><button id="pAll" aria-pressed="true">Approve all</button><button id="pPA" aria-pressed="false">Price-aware</button></div></div>
+  </div>
+</div></header>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.kpi .k{font-size:13px;color:var(--mute)}
+.kpi .v{font:600 clamp(26px,3.4vw,38px)/1.1 "Inter Tight",Inter,sans-serif;font-variant-numeric:tabular-nums;margin-top:4px}
+.kpi .d{font-size:13px;color:var(--mute);margin-top:4px}
+.kpi.alarm{border-color:var(--red)}.kpi.alarm .v{color:var(--red)}
+.main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:6px 0 8px}
+.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+.wf{display:grid;gap:12px;margin-top:12px}
+.wf .row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;align-items:center;gap:10px;font-size:14px}
+.wf .bar{height:26px;background:var(--grid);border-radius:4px;position:relative;overflow:hidden}
+.wf .bar span{position:absolute;top:0;bottom:0;border-radius:4px;transition:all .35s ease}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.main{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:22px"><div class="wrap">
+  <div class="kpis">
+    <div class="card kpi"><div class="k">Lifetime expected loss (CECL)</div><div class="v" id="kEL"></div><div class="d" id="kELd"></div></div>
+    <div class="card kpi"><div class="k">Basel IRB capital</div><div class="v" id="kCap"></div><div class="d" id="kCapd"></div></div>
+    <div class="card kpi"><div class="k">9-quarter stress loss</div><div class="v" id="kLoss"></div><div class="d" id="kLossd"></div></div>
+    <div class="card kpi" id="kLeftC"><div class="k">Capital left after stress</div><div class="v" id="kLeft"></div><div class="d" id="kLeftd"></div></div>
+  </div>
+  <div class="main">
+    <div class="card"><h2>Charge-off rate: history and projection</h2>
+      <div class="leg"><span><i style="background:var(--mute)"></i>History (FRED)</span><span><i style="background:var(--blue)"></i>Fed baseline</span><span><i style="background:var(--red)"></i>Severe scenario</span></div>
+      <div class="fig"><svg id="coChart" role="img" aria-label="Consumer loan charge-off rate history and projections"></svg></div>
+      <p class="note">Annualised U.S. consumer-loan charge-off rate. The projection uses the satellite model ln(CO) = a + ρ·ln(CO₋₁) + β·max(ΔU₄,0), fitted 1991–2025 (R² 0.94), with a GFC-calibrated overlay.</p>
+    </div>
+    <div class="card"><h2>Capital over the 9-quarter stress</h2>
+      <p class="note" style="margin:2px 0 0">Starting capital, plus pre-provision revenue, minus credit losses</p>
+      <div class="wf" id="wf"></div>
+      <p class="note" id="wfNote" style="margin-top:14px"></p>
+      <table style="margin-top:8px"><tbody id="scen"></tbody></table>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.fig.sm{min-height:260px}
+.read{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;margin-top:8px}.read b{font-variant-numeric:tabular-nums}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div class="card"><h2>Quarterly credit losses</h2>
+    <div class="leg"><span><i style="background:var(--blue);height:10px"></i>Fed baseline</span><span><i style="background:var(--red);height:10px"></i>Severe scenario</span></div>
+    <div class="fig sm"><svg id="qChart" role="img" aria-label="Quarterly credit losses under baseline and severe scenarios"></svg></div></div>
+  <div class="card"><h2>Approval cut-off</h2>
+    <label for="cut" class="note">Decline the riskiest <b id="cutv"></b> of applicants</label>
+    <input id="cut" type="range" min="0" max="60" step="2" value="2" style="accent-color:var(--red)">
+    <div class="leg"><span><i style="background:var(--blue)"></i>Realised profit (backtest)</span><span><i style="background:var(--red)"></i>Risk-adjusted profit</span></div>
+    <div class="fig sm"><svg id="cChart" role="img" aria-label="Profit by approval cut-off"></svg></div>
+    <div class="read" id="cRead"></div></div>
+</div></section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:600;color:var(--mute);text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td{padding:9px 10px;border-bottom:1px solid var(--grid)}
+.foot{font-size:13px;color:var(--mute)}.foot a{color:var(--ink)}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="card"><h2>Risk grades: model vs reality on hold-out loans</h2>
+    <p class="note" style="margin:2px 0 10px" id="mline"></p>
+    <div class="scroll"><table><thead><tr><th>Grade</th><th>Loans</th><th>Exposure</th><th>Avg rate</th><th>Predicted PD</th><th>Actual default</th><th>EL rate</th><th>RAROC</th></tr></thead><tbody id="gBody"></tbody></table></div>
+  </div>
+  <p class="foot" style="margin-top:18px">Loan data: public Lending Club loans 2007–2015 (hold-out test set). Macro data: FRED UNRATE and CORCACBS; scenario paths from the Federal Reserve Board's 2026 Stress Test Scenarios (Tables 3.A and 4.A). Constant balance sheet; capital uses downturn LGD at 99.9% confidence. Educational project by Sai Pritam Gattoju. Code: <a href="https://github.com/pritam-gattoju">github.com/pritam-gattoju</a></p>
+</div></section>
+<script id="data" type="application/json">{"books":{"all":{"pd12":[0.018327,0.022977,0.02577,0.027984,0.030062,0.031812,0.033394,0.034913,0.036378,0.037634,0.038945,0.040236,0.041357,0.042463,0.043513,0.044601,0.045638,0.04669,0.047837,0.048894,0.04986,0.050852,0.051816,0.052804,0.053862,0.054846,0.0558,0.056797,0.057795,0.058879,0.05991,0.060939,0.062009,0.063098,0.06415,0.065161,0.06627,0.067344,0.068419,0.06955,0.070666,0.071775,0.072953,0.074117,0.075242,0.076438,0.077587,0.078825,0.080073,0.081378,0.082659,0.084036,0.085436,0.086714,0.08826,0.089754,0.091301,0.092886,0.09442,0.096021,0.097725,0.099518,0.10147,0.103402,0.105317,0.107354,0.109521,0.111862,0.114197,0.116918,0.119809,0.122822,0.126173,0.129939,0.133762,0.138353,0.143975,0.151352,0.162631,0.189271],"pdl":[0.041825,0.053792,0.059971,0.064901,0.069747,0.074879,0.077841,0.081992,0.085097,0.087309,0.090663,0.094759,0.097734,0.098025,0.101792,0.105732,0.108539,0.107918,0.112636,0.114717,0.11836,0.11978,0.122617,0.125877,0.129137,0.128952,0.130916,0.136035,0.135212,0.13799,0.14424,0.144305,0.149033,0.15229,0.152503,0.157791,0.159916,0.163411,0.16523,0.165453,0.167992,0.173267,0.172388,0.179899,0.18132,0.187899,0.182412,0.191236,0.186668,0.195777,0.196923,0.202922,0.208545,0.208631,0.214384,0.215623,0.217991,0.220938,0.228059,0.22886,0.237621,0.24288,0.252889,0.249443,0.253039,0.2589,0.263332,0.279004,0.278,0.281685,0.285336,0.306241,0.306259,0.320932,0.325296,0.334618,0.361704,0.366818,0.39263,0.447749],"ead":[3026560.564741,3527814.868885,3356677.99692,3590563.431899,3287372.510413,3520490.505116,3490879.303365,3367176.207848,3616149.907891,3443122.718492,3680870.083315,3643469.162367,3355783.890354,3409194.456837,3490088.375901,3579694.400243,3507959.711102,3348716.366842,3580020.018132,3300846.676274,3307444.347083,3625632.110322,3334883.584898,3254048.651584,3598442.787012,3299132.17892,3619817.713872,3586063.640031,3607623.482233,3425962.635767,3763497.682194,3390369.948151,3526032.536692,3660924.150436,3578732.021485,3339222.807472,3685865.467755,3670871.7734,3555873.999205,3530446.931482,3464072.187386,3642158.967064,3520743.912494,3587336.247965,3580001.678523,3575189.210096,3478919.504459,3451475.312446,3450529.119846,3630014.810424,3639105.868708,3632371.219938,3610773.733694,3593544.43818,3617250.532187,3774468.405593,3572891.201177,3703860.915447,3780077.423288,3668598.409365,3828402.102143,3581181.55557,3970543.127702,3659803.182294,3945349.028917,3918478.86546,3805789.424259,4177161.361715,3982845.674037,3882121.293141,3920642.787574,4089059.50565,3807320.693657,4169647.834995,4172392.448953,4108550.331468,4363598.628159,3933879.63222,4253616.790973,4060480.869958],"exp":[4682375.0,5401525.0,5133450.0,5497100.0,5025900.0,5338925.0,5285425.0,5095475.0,5489800.0,5233750.0,5557125.0,5496975.0,5048475.0,5159500.0,5243575.0,5365175.0,5233125.0,5039850.0,5382900.0,4946275.0,4950050.0,5436025.0,4989850.0,4841650.0,5341300.0,4928275.0,5397450.0,5329400.0,5381500.0,5111050.0,5584800.0,5040325.0,5213375.0,5388275.0,5275025.0,4924925.0,5426100.0,5410500.0,5235725.0,5226075.0,5125000.0,5372950.0,5202425.0,5268575.0,5264600.0,5215675.0,5140900.0,5067225.0,5111450.0,5330600.0,5346175.0,5302650.0,5258375.0,5262250.0,5291100.0,5497525.0,5222350.0,5432475.0,5503250.0,5375775.0,5575150.0,5196725.0,5729575.0,5324425.0,5704925.0,5683375.0,5536325.0,5987250.0,5770550.0,5601925.0,5676050.0,5846975.0,5492650.0,5963550.0,5971275.0,5895825.0,6153950.0,5630300.0,6035325.0,5761075.0],"sp":[105468.977716,155623.662999,155923.138177,161203.550575,149198.476141,199257.201469,205872.285776,190003.165857,203334.942781,186145.042738,234308.895378,235785.652083,215808.966102,220355.182132,241160.521347,247076.826937,255887.976613,229096.799026,247554.829821,240958.726703,236448.032655,257175.727499,241567.1334,251949.49915,285752.117802,253796.02666,278914.334386,280162.557962,286146.410504,266178.930269,293983.109105,260685.787004,288507.177352,320464.104863,312116.111158,281847.502231,319023.221815,313716.720167,307275.668165,288562.583922,291438.555903,311703.153243,304779.417932,315103.993522,317602.876636,329424.564858,296648.532773,301932.387951,301195.495013,319368.839133,332238.695582,336191.022549,351454.905211,330179.366204,336058.562395,366873.116796,335601.701963,348396.7109,369336.770781,340362.23809,371750.73879,351099.211694,395283.18442,349580.966029,416551.969036,397617.072895,370527.367203,441303.10052,398333.679335,412348.852946,411056.276631,446414.384771,394900.088842,453266.780115,468920.262465,455448.468996,530846.773922,431571.195623,509644.374223,487886.398552],"n":[410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,409.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,409.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,409.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0,410.0],"pdlead":[128616.85,194195.3,206827.03,239433.12,237094.11,272552.33,283835.18,290650.9,317158.51,311476.35,348298.12,356295.11,345599.2,343434.58,373176.42,399177.86,407659.91,378937.05,416339.84,395750.92,411174.94,453442.99,429093.73,433571.75,492678.74,445138.91,502152.37,515596.12,511372.93,496417.35,575349.86,522266.93,562421.15,598236.64,587753.31,560275.84,631467.38,635954.85,628469.23,622010.9,615126.46,665705.24,644393.54,689125.86,689555.35,724508.56,677382.44,703959.31,675472.02,761219.16,763023.55,799095.75,803792.45,800258.9,821184.92,876960.4,838035.94,863919.16,923918.48,890846.48,964911.98,931584.26,1078756.34,979256.83,1075409.74,1083495.59,1067452.33,1257974.34,1174713.75,1171009.49,1192954.4,1337292.05,1239063.18,1431735.63,1446470.69,1454426.68,1684183.54,1525137.72,1768270.71,1896978.04]},"pa":{"pd12":[0.01823,0.022637,0.025258,0.027314,0.029343,0.031208,0.032622,0.034075,0.035505,0.036801,0.037948,0.039121,0.040222,0.041219,0.042188,0.043119,0.044033,0.044975,0.045827,0.046761,0.047727,0.048665,0.049489,0.050306,0.051194,0.052011,0.052894,0.053766,0.054573,0.055374,0.056252,0.057137,0.057975,0.058916,0.059829,0.060729,0.061624,0.062592,0.063475,0.064313,0.065144,0.06604,0.067031,0.06795,0.068964,0.069995,0.07097,0.072022,0.07304,0.07411,0.075091,0.076153,0.077179,0.078278,0.07947,0.080725,0.081938,0.083255,0.084594,0.085868,0.087121,0.088708,0.090186,0.091849,0.093508,0.095127,0.096948,0.098766,0.100856,0.103025,0.105322,0.107768,0.11066,0.113678,0.11742,0.121488,0.126733,0.133039,0.141039,0.159716],"pdl":[0.041808,0.054189,0.059526,0.065766,0.068803,0.075587,0.077315,0.08161,0.084336,0.089329,0.088391,0.093288,0.096699,0.099859,0.099279,0.102501,0.103718,0.109798,0.109453,0.109865,0.114056,0.11571,0.119837,0.121003,0.124838,0.123345,0.129336,0.131406,0.131853,0.132923,0.134355,0.138036,0.138859,0.141534,0.146075,0.146265,0.15021,0.156102,0.154171,0.157615,0.160887,0.162315,0.164874,0.167703,0.169975,0.171752,0.174953,0.179914,0.17587,0.182989,0.185603,0.193043,0.18707,0.194682,0.194125,0.193452,0.203964,0.206099,0.210426,0.218794,0.215397,0.224747,0.22634,0.225672,0.228409,0.237315,0.243055,0.25354,0.262678,0.261474,0.264814,0.268214,0.288788,0.296438,0.297706,0.318375,0.327737,0.35,0.372667,0.438076],"ead":[2090141.978963,2437117.249983,2216550.289045,2205014.245759,2220912.864222,2226786.831898,2454702.389519,2327695.78694,2317477.343863,2276860.531737,2306815.871444,2478028.904129,2457779.431329,2222573.411558,2160271.730846,2356794.944533,2259717.852808,2453321.356627,2285505.080664,2150847.873105,2346926.117448,2198394.483268,2180662.363959,2245002.685403,2303736.11153,2195211.535296,2240402.80844,2360499.442808,2216533.837818,2314472.016931,2335736.210249,2414002.961838,2432325.065431,2239233.221596,2407366.271027,2330486.93165,2219679.00622,2379420.897259,2566890.825642,2279177.735658,2231132.356563,2439763.829527,2359000.722026,2475647.109384,2408843.04989,2295099.034888,2240623.376224,2400598.122056,2319869.850811,2430902.857939,2341146.927512,2468380.389869,2182705.518526,2432821.560601,2364492.91393,2225905.762589,2552298.890663,2421466.165582,2329606.951426,2580542.200735,2237789.724797,2608927.689894,2483518.272051,2562224.433486,2419041.083552,2611601.707225,2501398.574572,2566617.398557,2640950.563448,2438144.795855,2730368.761573,2713013.412939,2755045.485931,2962163.906665,2815433.982152,3044121.909332,2890375.644629,3126163.082393,3035141.939794,3313220.623114],"exp":[3211400.0,3689650.0,3364350.0,3318900.0,3354075.0,3333150.0,3690050.0,3472075.0,3465575.0,3396125.0,3469075.0,3692800.0,3662275.0,3297875.0,3226450.0,3500325.0,3368025.0,3608200.0,3388450.0,3188175.0,3485525.0,3260575.0,3217300.0,3332175.0,3389650.0,3251375.0,3294125.0,3463250.0,3261550.0,3406900.0,3450850.0,3538175.0,3569400.0,3301975.0,3531575.0,3418575.0,3233675.0,3446350.0,3751375.0,3310950.0,3250350.0,3542200.0,3442725.0,3597875.0,3498075.0,3336475.0,3245500.0,3473350.0,3383400.0,3518875.0,3389750.0,3545725.0,3176350.0,3510200.0,3425100.0,3238675.0,3671025.0,3482850.0,3337375.0,3686550.0,3221275.0,3719325.0,3550650.0,3666550.0,3476250.0,3721100.0,3579050.0,3636100.0,3714000.0,3448800.0,3849000.0,3849200.0,3856325.0,4136375.0,3931500.0,4244125.0,4010425.0,4309225.0,4158675.0,4461550.0],"sp":[99445.776477,137958.801347,130647.560288,140847.113522,142047.069334,160530.231922,168459.381736,182356.229073,172748.323249,168884.909927,164776.83247,196699.094812,198668.783678,179693.591407,174906.690598,200530.82475,183609.84932,219333.621114,193848.922923,188107.823145,200726.676623,190468.721104,197878.418355,189037.55922,208520.043036,196485.648994,203962.60745,222226.18523,209086.242454,213629.574731,211934.088552,235360.688468,239694.104218,206101.087511,224122.235584,220669.546161,223110.665356,243166.677692,254016.560856,234814.744932,218413.988433,250195.936371,236121.755287,258669.096021,246931.859794,234585.46823,242929.654529,254663.526055,238230.906646,255663.366695,247341.593236,270834.43527,224388.466363,260833.695924,257634.541688,237556.441646,287226.211177,271601.08183,266177.635341,302009.009246,249269.752694,310502.407421,287052.761977,306151.40129,285689.343178,321232.137432,294801.856245,314141.518444,338779.366227,299141.629439,359376.877621,348398.380253,359862.363076,404841.564594,392856.533782,422021.46116,415718.517655,463046.77847,469268.356581,547595.793645],"n":[258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0,257.0,258.0],"pdlead":[88371.98,137346.77,134916.03,151311.13,159195.06,175206.49,197746.48,199747.19,205879.61,214224.92,212205.38,243208.64,246886.41,236243.06,223418.16,254754.77,246724.14,290243.17,266123.06,251953.27,278805.42,267448.3,275729.37,284092.88,305821.27,284730.07,307692.81,330078.37,308575.26,328324.71,329955.34,355588.8,358890.76,333007.11,374776.23,365541.46,361196.13,404295.65,423149.38,388820.76,385495.61,429072.77,411185.87,441554.02,440647.15,423279.12,418707.5,461344.99,435661.23,479247.58,466325.53,514035.87,436828.06,511588.83,489502.76,458641.85,560102.49,539899.01,533815.74,602922.82,518286.62,631117.43,606538.68,626584.78,589813.14,667218.65,646170.99,699044.23,747120.61,694136.41,784543.06,778327.76,858450.8,938805.16,911095.06,1024674.14,1016584.26,1163630.1,1198393.88,1502647.41]}},"macro":{"Intercept":0.10944297080680183,"lc_lag":0.8732267724754426,"du4p":0.041373526446795705,"covid":-0.30006082758095126,"overlay":2.58814769125497,"co0":2.8},"uhist":[4.1,4.2,4.3,4.5],"hist":{"q":["2015Q1","2015Q2","2015Q3","2015Q4","2016Q1","2016Q2","2016Q3","2016Q4","2017Q1","2017Q2","2017Q3","2017Q4","2018Q1","2018Q2","2018Q3","2018Q4","2019Q1","2019Q2","2019Q3","2019Q4","2020Q1","2020Q2","2020Q3","2020Q4","2021Q1","2021Q2","2021Q3","2021Q4","2022Q1","2022Q2","2022Q3","2022Q4","2023Q1","2023Q2","2023Q3","2023Q4","2024Q1","2024Q2","2024Q3","2024Q4","2025Q1","2025Q2","2025Q3","2025Q4"],"u":[5.5,5.4,5.1,5.0,4.9,4.9,4.9,4.8,4.6,4.4,4.3,4.2,4.0,3.9,3.8,3.8,3.9,3.6,3.6,3.6,3.8,13.0,8.8,6.8,6.2,5.9,5.1,4.2,3.9,3.6,3.5,3.6,3.5,3.5,3.6,3.8,3.8,4.0,4.2,4.1,4.1,4.2,4.3,4.5],"co":[1.75,1.74,1.75,1.77,1.83,1.82,1.88,2.11,2.19,2.1,2.21,2.23,2.22,2.23,2.28,2.25,2.24,2.25,2.36,2.3,2.28,2.25,1.97,1.5,1.53,1.22,0.97,0.91,1.0,1.08,1.32,1.63,1.77,2.07,2.39,2.63,2.8,2.92,3.0,2.97,3.0,2.87,2.88,2.8]},"scen":{"q":["2026Q1","2026Q2","2026Q3","2026Q4","2027Q1","2027Q2","2027Q3","2027Q4","2028Q1","2028Q2","2028Q3","2028Q4","2029Q1"],"base":[4.6,4.6,4.6,4.5,4.5,4.4,4.3,4.3,4.3,4.3,4.3,4.3,4.2],"sev":[5.9,7.2,8.2,9.0,9.5,9.9,10.0,9.8,9.4,9.1,8.7,8.4,8.0]},"grades":[{"g":"RG1","loans":4840.0,"exposure_$m":59.212,"avg_int_rate_%":10.42,"predicted_pd_%":7.073,"actual_default_%":6.983,"EL_rate_%":3.916,"RAROC_%":30.622},{"g":"RG2","loans":4797.0,"exposure_$m":56.358,"avg_int_rate_%":12.054,"predicted_pd_%":10.595,"actual_default_%":10.548,"EL_rate_%":5.91,"RAROC_%":32.83},{"g":"RG3","loans":4585.0,"exposure_$m":54.551,"avg_int_rate_%":12.767,"predicted_pd_%":13.359,"actual_default_%":13.675,"EL_rate_%":7.513,"RAROC_%":31.039},{"g":"RG4","loans":4648.0,"exposure_$m":55.311,"avg_int_rate_%":13.44,"predicted_pd_%":16.312,"actual_default_%":16.91,"EL_rate_%":9.26,"RAROC_%":28.94},{"g":"RG5","loans":4565.0,"exposure_$m":57.621,"avg_int_rate_%":14.232,"predicted_pd_%":19.801,"actual_default_%":19.89,"EL_rate_%":11.425,"RAROC_%":27.77},{"g":"RG6","loans":4680.0,"exposure_$m":65.11,"avg_int_rate_%":15.23,"predicted_pd_%":24.697,"actual_default_%":24.765,"EL_rate_%":14.547,"RAROC_%":25.77},{"g":"RG7","loans":4682.0,"exposure_$m":81.054,"avg_int_rate_%":17.631,"predicted_pd_%":36.187,"actual_default_%":35.861,"EL_rate_%":22.514,"RAROC_%":19.053}],"cutoff":{"decline_rate_%":[0.0,2.0,4.0,6.0,8.0,10.0,12.0,14.0,16.0,18.0,20.0,22.0,24.0,26.0,28.0,30.0,32.0,34.0,36.0,38.0,40.0,42.0,44.0,46.0,48.0,50.0,52.0,54.0,56.0,58.0,60.0],"score_cutoff":[467.106,494.327,499.671,503.692,506.895,509.508,511.947,513.807,515.517,517.151,518.592,519.957,521.223,522.433,523.511,524.625,525.793,526.832,527.829,528.831,529.841,530.776,531.778,532.677,533.626,534.568,535.464,536.444,537.388,538.336,539.292],"default_rate_%":[18.304,17.756,17.269,16.809,16.395,16.075,15.786,15.437,15.177,14.892,14.612,14.369,14.106,13.811,13.551,13.311,13.147,12.926,12.658,12.398,12.181,12.018,11.755,11.366,11.176,11.074,10.875,10.652,10.415,10.207,10.062],"volume_$m":[429.217,417.263,405.007,392.901,380.918,370.091,359.551,349.597,339.608,330.349,321.069,312.038,303.155,294.226,285.324,276.686,267.972,259.765,251.385,243.31,235.035,227.188,219.448,211.569,203.886,196.355,188.259,180.185,172.467,164.755,156.945],"realised_profit_$m":[32.157,31.446,30.457,29.456,28.52,27.5,26.519,25.556,24.611,23.905,23.111,22.384,21.74,21.072,20.24,19.548,18.838,18.212,17.494,17.022,16.304,15.779,15.305,14.932,14.336,13.645,12.988,12.284,11.755,11.227,10.541],"risk_adj_profit_$m":[14.538,14.789,14.629,14.237,13.79,13.399,13.004,12.539,12.191,11.893,11.503,11.188,10.897,10.572,10.168,9.828,9.518,9.255,8.921,8.643,8.306,8.044,7.77,7.49,7.23,6.955,6.645,6.337,6.106,5.828,5.544],"capital_$m":[50.235,48.441,46.741,45.127,43.56,42.159,40.808,39.542,38.277,37.108,35.958,34.838,33.742,32.656,31.578,30.543,29.503,28.525,27.533,26.583,25.618,24.705,23.811,22.904,22.023,21.164,20.247,19.335,18.466,17.602,16.731]},"metrics":{"auc":0.671,"gini":0.341,"ks":0.251,"auc_ch":0.685},"ref":{"el":49.172428500112005,"cap":50.235169389294455,"fed":{"Fed baseline":{"peak_unemployment_%":4.6,"peak_chargeoff_multiple_x":1.0,"lgd_%":85.0,"9q_loss_$m":41.328,"9q_loss_rate_%":9.629,"9q_PPNR_$m":55.653,"9q_pre_tax_income_$m":14.324,"stress_increment_$m":0.0,"basel_capital_$m":50.235,"capital_coverage_x":null,"capital_after_stress_$m":50.235},"Fed severely adverse":{"peak_unemployment_%":10.0,"peak_chargeoff_multiple_x":2.814,"lgd_%":92.0,"9q_loss_$m":103.578,"9q_loss_rate_%":24.132,"9q_PPNR_$m":55.653,"9q_pre_tax_income_$m":-47.925,"stress_increment_$m":62.25,"basel_capital_$m":50.235,"capital_coverage_x":0.807,"capital_after_stress_$m":2.31}}}}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const fm = v => '$' + v.toFixed(1) + 'M';
+// ---- normal distribution helpers
+function erf(x){const s=Math.sign(x);x=Math.abs(x);const t=1/(1+0.3275911*x);const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return s*y;}
+const Phi = x => 0.5*(1+erf(x/Math.SQRT2));
+function PhiInv(p){const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-0.007784894002430293,-0.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[0.007784695709041462,0.3224671290700398,2.445134137142996,3.754408661907416];const pl=0.02425;let q,r;
+ if(p<pl){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+ if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+ q=p-0.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);}
+const Z999 = PhiInv(0.999);
+function baselK(pd, lgd){const w=(1-Math.exp(-35*pd))/(1-Math.exp(-35));const R=0.03*w+0.16*(1-w);return lgd*(Phi((PhiInv(pd)+Math.sqrt(R)*Z999)/Math.sqrt(1-R))-pd);}
+// ---- macro model
+const M = D.macro, J = D.uhist[D.uhist.length-1];
+function sim(path){const u=D.uhist.concat(path);let lc=Math.log(M.co0);return path.map((_,i)=>{lc=M.Intercept+M.lc_lag*lc+M.du4p*Math.max(u[i+4]-u[i],0);return Math.exp(lc);});}
+const coBase = sim(D.scen.base);
+const state = {peak:10, lgd:.85, lgdd:.92, book:'all', cut:2};
+
+function compute(){
+  const sevU = D.scen.sev.map(u => J + (u-J)*(state.peak-J)/(10-J));
+  const raw = sim(sevU);
+  const coSev = coBase.map((b,i)=> b + M.overlay*(raw[i]-b));
+  const B = D.books[state.book], n = B.pd12.length;
+  let el=0, cap=0, sp=0, exp=0;
+  for(let i=0;i<n;i++){el+=B.pdlead[i]*state.lgd;cap+=baselK(B.pd12[i],state.lgdd)*B.exp[i];sp+=B.sp[i];exp+=B.exp[i];}
+  const qLoss = (co, lgd) => co.slice(0,9).map(c=>{const m=c/M.co0;let s=0;for(let i=0;i<n;i++)s+=Math.min(B.pd12[i]/4*m,1)*lgd*B.ead[i];return s/1e6;});
+  const lb = qLoss(coBase, state.lgd), ls = qLoss(coSev, state.lgdd);
+  const ppnr = sp*9/4/1e6, loss = ls.reduce((a,b)=>a+b,0), lossB = lb.reduce((a,b)=>a+b,0);
+  cap/=1e6; el/=1e6; exp/=1e6;
+  return {sevU, coSev, lb, ls, ppnr, loss, lossB, cap, el, exp, left: cap + Math.min(ppnr-loss,0)};
+}
+
+function svgLine(pts){return pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join('');}
+function axes(W,H,pad,ymax,yfmt,xt){let s='';const st=ymax>12?4:ymax>6?2:1;for(let y=0;y<=ymax+1e-9;y+=st){const yy=H-pad.b-(y/ymax)*(H-pad.t-pad.b);s+=`<line x1="${pad.l}" x2="${W-pad.r}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/><text x="${pad.l-6}" y="${yy+4}" font-size="11" text-anchor="end" fill="var(--mute)">${yfmt(y)}</text>`;}
+  xt.forEach(([x,l])=>{s+=`<text x="${x}" y="${H-pad.b+16}" font-size="11" text-anchor="middle" fill="var(--mute)">${l}</text>`;});return s;}
+
+function drawCO(r){const s=$('coChart'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const pad={l:36,r:22,t:10,b:24};
+  const hq=D.hist.q, N=hq.length+9, ymax=Math.max(9,Math.ceil(Math.max(...r.coSev)+0.5));
+  const X=i=>pad.l+i/(N-1)*(W-pad.l-pad.r), Y=v=>H-pad.b-v/ymax*(H-pad.t-pad.b);
+  const xt=[];hq.concat(D.scen.q.slice(0,9)).forEach((q,i)=>{if(q.endsWith('Q1')&&(+q.slice(0,4))%(W<520?4:2)===0)xt.push([X(i),q.slice(0,4)]);});
+  const h0=hq.length-1, hv=D.hist.co[h0];
+  let g=axes(W,H,pad,ymax,v=>v+'%',xt);
+  g+=`<rect x="${X(h0)}" y="${pad.t}" width="${X(N-1)-X(h0)}" height="${H-pad.t-pad.b}" fill="var(--grid)" opacity=".55"/><text x="${X(h0)+6}" y="${H-pad.b-8}" font-size="11" fill="var(--mute)">projection</text>`;
+  g+=`<path d="${svgLine(D.hist.co.map((v,i)=>[X(i),Y(v)]))}" fill="none" stroke="var(--mute)" stroke-width="2"/>`;
+  g+=`<path d="${svgLine([[X(h0),Y(hv)]].concat(coBase.slice(0,9).map((v,i)=>[X(h0+1+i),Y(v)])))}" fill="none" stroke="var(--blue)" stroke-width="2"/>`;
+  g+=`<path d="${svgLine([[X(h0),Y(hv)]].concat(r.coSev.slice(0,9).map((v,i)=>[X(h0+1+i),Y(v)])))}" fill="none" stroke="var(--red)" stroke-width="2.5"/>`;
+  const pk=Math.max(...r.coSev.slice(0,9)), pi=r.coSev.indexOf(pk);
+  g+=`<circle cx="${X(h0+1+pi)}" cy="${Y(pk)}" r="4.5" fill="var(--red)" stroke="var(--card)" stroke-width="2"/><text x="${X(h0+1+pi)-8}" y="${Y(pk)-10}" font-size="12" text-anchor="end" fill="var(--ink)" font-weight="600">peak ${pk.toFixed(1)}%</text>`;
+  s.innerHTML=g;}
+
+function drawQ(r){const s=$('qChart'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const pad={l:36,r:8,t:10,b:24};
+  const ymax=Math.max(4,Math.ceil(Math.max(...r.ls,...r.lb)/2)*2), n=9, bw=(W-pad.l-pad.r)/n;
+  const Y=v=>H-pad.b-v/ymax*(H-pad.t-pad.b);
+  const xt=D.scen.q.slice(0,9).map((q,i)=>[pad.l+bw*(i+.5),W<520?q.slice(2).replace('Q',"'"+'Q').slice(0,2)+q.slice(4):q]).filter((_,i)=>W>=520||i%2===0);
+  let g=axes(W,H,pad,ymax,v=>'$'+v+'M',xt);const w=Math.max(3,bw*.36);
+  r.lb.forEach((v,i)=>{const x=pad.l+bw*i+bw/2;g+=`<rect x="${x-w-1}" y="${Y(v)}" width="${w}" height="${Y(0)-Y(v)}" rx="2" fill="var(--blue)"><title>${D.scen.q[i]} baseline ${fm(v)}</title></rect><rect x="${x+1}" y="${Y(r.ls[i])}" width="${w}" height="${Y(0)-Y(r.ls[i])}" rx="2" fill="var(--red)"><title>${D.scen.q[i]} severe ${fm(r.ls[i])}</title></rect>`;});
+  s.innerHTML=g;}
+
+function drawCut(){const s=$('cChart'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const pad={l:36,r:20,t:10,b:24};const C=D.cutoff,x=C['decline_rate_%'];
+  const ymax=Math.ceil(Math.max(...C['realised_profit_$m'])/5)*5, X=v=>pad.l+v/60*(W-pad.l-pad.r), Y=v=>H-pad.b-v/ymax*(H-pad.t-pad.b);
+  let g=axes(W,H,pad,ymax,v=>'$'+v+'M',[0,10,20,30,40,50,60].map(v=>[X(v),v+'%']));
+  g+=`<path d="${svgLine(x.map((v,i)=>[X(v),Y(C['realised_profit_$m'][i])]))}" fill="none" stroke="var(--blue)" stroke-width="2"/>`;
+  g+=`<path d="${svgLine(x.map((v,i)=>[X(v),Y(C['risk_adj_profit_$m'][i])]))}" fill="none" stroke="var(--red)" stroke-width="2"/>`;
+  const i=x.indexOf(state.cut);g+=`<line x1="${X(state.cut)}" x2="${X(state.cut)}" y1="${pad.t}" y2="${H-pad.b}" stroke="var(--ink)" stroke-dasharray="3 3"/>`;
+  [['realised_profit_$m','var(--blue)'],['risk_adj_profit_$m','var(--red)']].forEach(([k,c])=>{g+=`<circle cx="${X(state.cut)}" cy="${Y(C[k][i])}" r="5" fill="${c}" stroke="var(--card)" stroke-width="2"/>`;});
+  s.innerHTML=g;
+  $('cutv').textContent=state.cut+'%';
+  $('cRead').innerHTML=`<span>Score cut-off <b>${C.score_cutoff[i].toFixed(0)}</b></span><span>Volume <b>${fm(C['volume_$m'][i])}</b></span><span>Default rate <b>${C['default_rate_%'][i].toFixed(1)}%</b></span><span>Risk-adj. profit <b>${fm(C['risk_adj_profit_$m'][i])}</b></span>`;}
+
+function render(){
+  const r=compute(), pctUsed=Math.min(100,(r.cap-r.left)/r.cap*100);
+  $('peakv').textContent=state.peak.toFixed(1)+'%';$('lgdv').textContent=Math.round(state.lgd*100)+'%';$('lgddv').textContent=Math.round(state.lgdd*100)+'%';
+  $('headline').innerHTML = pctUsed<0.5 ? `With unemployment peaking at ${state.peak.toFixed(1)}%, revenue absorbs every loss and <b>no capital</b> is used`
+    : r.left<=0 ? `Under this recession, the loan book's losses exceed its capital by <b>${fm(-r.left)}</b>`
+    : `Under ${state.peak===10?"the Fed's 2026 severe recession":'a '+state.peak.toFixed(1)+'% unemployment peak'}, this loan book uses up <b>${pctUsed.toFixed(0)}%</b> of its capital`;
+  $('kEL').textContent=fm(r.el);$('kELd').textContent=(r.el/r.exp*100).toFixed(1)+'% of $'+r.exp.toFixed(0)+'M exposure';
+  $('kCap').textContent=fm(r.cap);$('kCapd').textContent='RWA density '+(r.cap*12.5/r.exp*100).toFixed(0)+'%';
+  $('kLoss').textContent=fm(r.loss);$('kLossd').textContent='vs '+fm(r.lossB)+' in the Fed baseline';
+  $('kLeft').textContent=fm(Math.max(r.left,0));$('kLeftd').textContent=r.left<=0?'Capital exhausted':(r.left/r.cap*100).toFixed(0)+'% of starting capital';
+  $('kLeftC').classList.toggle('alarm', r.left < .25*r.cap);
+  const mx=Math.max(r.cap+r.ppnr, r.loss, 1), pc=v=>(v/mx*100).toFixed(2)+'%';
+  const rows=[['Starting capital',0,r.cap,'var(--mute)',fm(r.cap)],['+ Revenue (PPNR)',r.cap,r.ppnr,'var(--blue)','+'+fm(r.ppnr)],
+    ['− Credit losses',Math.max(r.cap+r.ppnr-r.loss,0),Math.min(r.loss,r.cap+r.ppnr),'var(--red)','−'+fm(r.loss)],['Capital left',0,Math.max(r.left,0),r.left<.25*r.cap?'var(--red)':'var(--ink)',fm(Math.max(r.left,0))]];
+  $('wf').innerHTML=rows.map(([l,a,w,c,t])=>`<div class="row"><span>${l}</span><div class="bar"><span style="left:${pc(a)};width:${pc(w)};background:${c}"></span></div><span class="num">${t}</span></div>`).join('');
+  $('wfNote').textContent = r.ppnr>=r.loss ? 'Revenue covers the stress losses: no capital is consumed.' :
+    `Losses exceed revenue by ${fm(r.loss-r.ppnr)}, which comes out of capital. A Fed stress capital buffer exists for exactly this gap.`;
+  const pkCo=Math.max(...r.coSev.slice(0,9));
+  $('scen').innerHTML=[['Peak unemployment',state.peak.toFixed(1)+'%'],['Peak charge-off rate',pkCo.toFixed(1)+'% ('+(pkCo/M.co0).toFixed(1)+'x today)'],
+    ['9-quarter loss rate',(r.loss/r.exp*100).toFixed(1)+'% of exposure'],['Loss coverage by revenue',(r.ppnr/r.loss*100).toFixed(0)+'%'],
+    ['Basel capital vs stress increment',(r.cap/Math.max(r.loss-r.lossB,1e-9)).toFixed(2)+'x']].map(([a,b])=>`<tr><td>${a}</td><td class="num">${b}</td></tr>`).join('');
+  drawCO(r); drawQ(r);
+}
+$('gBody').innerHTML=D.grades.map(g=>`<tr><td>${g.g}</td><td class="num">${g.loans.toLocaleString()}</td><td class="num">$${g['exposure_$m'].toFixed(1)}M</td><td class="num">${g['avg_int_rate_%'].toFixed(1)}%</td><td class="num">${g['predicted_pd_%'].toFixed(1)}%</td><td class="num">${g['actual_default_%'].toFixed(1)}%</td><td class="num">${g['EL_rate_%'].toFixed(1)}%</td><td class="num">${g['RAROC_%'].toFixed(1)}%</td></tr>`).join('');
+$('mline').textContent=`Scorecard AUC ${D.metrics.auc} · Gini ${D.metrics.gini} · KS ${D.metrics.ks} (LightGBM challenger AUC ${D.metrics.auc_ch}). RG1 = lowest risk.`;
+const bind=(id,k,f)=>$(id).addEventListener('input',e=>{state[k]=f(+e.target.value);if(k==='lgd'&&state.lgdd<state.lgd){state.lgdd=state.lgd;$('lgdd').value=state.lgd*100;}render();});
+bind('peak','peak',v=>v);bind('lgd','lgd',v=>v/100);bind('lgdd','lgdd',v=>v/100);
+$('cut').addEventListener('input',e=>{state.cut=+e.target.value;drawCut();});
+[['pAll','all'],['pPA','pa']].forEach(([id,b])=>$(id).addEventListener('click',()=>{state.book=b;$('pAll').setAttribute('aria-pressed',b==='all');$('pPA').setAttribute('aria-pressed',b==='pa');render();}));
+const ro=new ResizeObserver(()=>{render();drawCut();});['coChart','qChart','cChart'].forEach(i=>ro.observe($(i)));
+render();drawCut();
+}
+</script>
+</body></html>

@@ -21,13 +21,14 @@ unexpected losses, (3) size the capital needed to survive a downturn, and (4) tu
 | 6 | Expected loss (PD x LGD x EAD) from amortisation schedules, CECL-style lifetime allowance |
 | 7 | Basel IRB retail capital, RWA |
 | 8 | Vasicek macro stress scenarios + 50,000-path Monte Carlo (VaR, Expected Shortfall) |
+| 8b | **Federal Reserve 2026 DFAST scenarios** via a macro satellite model (unemployment -> charge-offs) |
 | 9 | Profitability, RAROC, break-even pricing, approval-strategy backtest |"""),
 code("""import sys, warnings
 sys.path.insert(0, '../src'); warnings.filterwarnings('ignore')
 import numpy as np, pandas as pd
 from IPython.display import Image, display
 pd.set_option('display.float_format', '{:,.3f}'.format); pd.set_option('display.max_columns', 20)
-from creditrisk import config, data, woe, scorecard, challenger, validation as val, risk"""),
+from creditrisk import config, data, woe, scorecard, challenger, validation as val, risk, macro"""),
 md("## 1. Data\nA 60/20/20 stratified split: train (fit), validation (early stopping for the challenger), test (every number reported below)."),
 code("""df, train, valid, test = data.load_and_split()
 y_tr, y_va, y_te = (d[config.TARGET] for d in (train, valid, test))
@@ -78,6 +79,26 @@ code("display(risk.stress_test(port)); display(Image('../reports/figures/07_stre
 code("""losses, mc = risk.monte_carlo_losses(port)
 display(mc.to_frame('$M')); display(Image('../reports/figures/08_loss_distribution.png', width=700))"""),
 md("Basel capital ($50M) exceeds the Monte Carlo economic capital ($36M): the regulatory formula is conservative because it pairs supervisory correlations with downturn LGD."),
+md("""## 7b. Federal Reserve 2026 supervisory scenarios (DFAST-style)
+The percentile scenarios above are statistical. Regulators instead specify **macro paths**: the Fed's 2026 severely adverse
+scenario takes unemployment from 4.5% to a 10% peak. To translate that into losses, a *satellite model* is fitted on 1991-2025
+quarterly data linking the U.S. consumer-loan charge-off rate to unemployment:
+
+$$\\ln(CO_t) = a + \\rho\\,\\ln(CO_{t-1}) + \\beta \\max(\\Delta_4 U_t, 0) + \\gamma\\,\\text{COVID}_t$$"""),
+code("""hist = macro.load_history()
+mm = macro.fit(hist)
+print(mm.summary().tables[1]); print(f'R-squared: {mm.rsquared:.3f}')"""),
+md("**Backtest through 2008-10.** A dynamic simulation from 2007Q4 under-predicts the crisis, a well-known weakness of models fitted mostly on benign years. Banks handle this with a documented *management overlay*, so the stress increment is scaled by the ratio of actual to modelled excess charge-offs over that 9-quarter window:"),
+code("""gfc, overlay = macro.gfc_backtest(mm, hist)
+display(gfc.round(2)); print(f'Overlay applied to the stress increment: {overlay:.2f}x')"""),
+code("""proj, co0 = macro.project(mm, overlay, hist)
+fed, fed_q = macro.portfolio_losses(port, proj, co0)
+display(proj.head(9).round(2)); display(fed.T.round(2))
+display(Image('../reports/figures/11_fed_scenarios.png', width=900)); display(Image('../reports/figures/12_fed_quarterly_losses.png', width=650))"""),
+md("**Does the approval policy change the stress outcome?** Re-run the Fed scenario on the price-aware book:"),
+code("""fed_pa, _ = macro.portfolio_losses(port[port.risk_adj_profit > 0], proj, co0)
+pd.DataFrame({'Approve all': fed.loc['Fed severely adverse'], 'Price-aware policy': fed_pa.loc['Fed severely adverse']}).T[
+    ['9q_loss_$m', '9q_PPNR_$m', '9q_pre_tax_income_$m', 'basel_capital_$m', 'capital_after_stress_$m']].round(1)"""),
 md("## 8. Strategy: who should we approve?"),
 code("""co = risk.cutoff_analysis(port)
 best = co.loc[co['risk_adj_profit_$m'].idxmax(), 'decline_rate_%'] / 100
@@ -93,7 +114,11 @@ md("""## 9. Conclusions
    25% to about 33%, releasing roughly $18M of capital to redeploy.
 3. **Losses are forecastable.** Predicted lifetime loss came within 2% of realised loss on unseen loans, and grade-level PDs track
    actual default rates within 0.6 percentage points.
-4. **The book survives a 1-in-100-year shock.** Basel capital covers about 2x the extra 12-month loss in the extreme scenario.
+4. **The book survives a 1-in-100-year one-year shock, but the Fed's 9-quarter scenario nearly exhausts its capital.** Basel capital covers about 2x
+   the extra 12-month loss in the extreme percentile scenario. Under the Fed's 2026 severely adverse path, cumulative losses ($104M)
+   outrun pre-provision revenue ($56M), consuming about 95% of capital, which argues for a stress capital buffer on top of Basel minimums.
+5. **Better underwriting is also better capital planning.** Under the same Fed scenario, the price-aware book ends with about $14M of capital
+   left versus about $2M for the approve-all book.
 
 **Limitations:** no origination dates (so no out-of-time test and no vintage curves), no bureau score, and LGD and default timing are
 assumptions (see `config.py`) rather than estimates from recovery data. Each of these is a named next step in the README.""")

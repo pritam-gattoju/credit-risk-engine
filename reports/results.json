@@ -27,6 +27,64 @@
     "Economic capital (VaR99.9 - EL)": 35.863,
     "Basel IRB capital": 50.235
   },
+  "macro_r2": 0.9380338553072923,
+  "macro_overlay": 2.58814769125497,
+  "fed": {
+    "Fed baseline": {
+      "peak_unemployment_%": 4.6,
+      "peak_chargeoff_multiple_x": 1.0,
+      "lgd_%": 85.0,
+      "9q_loss_$m": 41.328,
+      "9q_loss_rate_%": 9.629,
+      "9q_PPNR_$m": 55.653,
+      "9q_pre_tax_income_$m": 14.324,
+      "stress_increment_$m": 0.0,
+      "basel_capital_$m": 50.235,
+      "capital_coverage_x": NaN,
+      "capital_after_stress_$m": 50.235
+    },
+    "Fed severely adverse": {
+      "peak_unemployment_%": 10.0,
+      "peak_chargeoff_multiple_x": 2.814,
+      "lgd_%": 92.0,
+      "9q_loss_$m": 103.578,
+      "9q_loss_rate_%": 24.132,
+      "9q_PPNR_$m": 55.653,
+      "9q_pre_tax_income_$m": -47.925,
+      "stress_increment_$m": 62.25,
+      "basel_capital_$m": 50.235,
+      "capital_coverage_x": 0.807,
+      "capital_after_stress_$m": 2.31
+    }
+  },
+  "fed_by_policy": {
+    "Approve all": {
+      "peak_unemployment_%": 10.0,
+      "peak_chargeoff_multiple_x": 2.814,
+      "lgd_%": 92.0,
+      "9q_loss_$m": 103.578,
+      "9q_loss_rate_%": 24.132,
+      "9q_PPNR_$m": 55.653,
+      "9q_pre_tax_income_$m": -47.925,
+      "stress_increment_$m": 62.25,
+      "basel_capital_$m": 50.235,
+      "capital_coverage_x": 0.807,
+      "capital_after_stress_$m": 2.31
+    },
+    "Price-aware policy": {
+      "peak_unemployment_%": 10.0,
+      "peak_chargeoff_multiple_x": 2.814,
+      "lgd_%": 92.0,
+      "9q_loss_$m": 63.282,
+      "9q_loss_rate_%": 22.448,
+      "9q_PPNR_$m": 44.957,
+      "9q_pre_tax_income_$m": -18.325,
+      "stress_increment_$m": 38.032,
+      "basel_capital_$m": 32.322,
+      "capital_coverage_x": 0.85,
+      "capital_after_stress_$m": 13.997
+    }
+  },
   "best_decline_rate": 0.02,
   "features_in_scorecard": [
     "term_months",

@@ -42,3 +42,13 @@ def test_woe_bins_are_monotonic_and_iv_positive():
     rates = b.binnings["x"].table["bad_rate"].to_numpy()
     assert np.all(np.diff(rates) >= 0)
     assert b.binnings["x"].iv > 0.1
+
+
+def test_macro_model_signs_and_fed_scenario_ordering():
+    from creditrisk import macro
+    m = macro.fit()
+    assert m.params["du4p"] > 0 and 0 < m.params["lc_lag"] < 1 and m.rsquared > 0.9
+    _, overlay = macro.gfc_backtest(m)
+    proj, co0 = macro.project(m, overlay)
+    assert proj["co_severe_%"].max() > proj["co_baseline_%"].max()
+    assert proj["u_severe"].max() == 10.0

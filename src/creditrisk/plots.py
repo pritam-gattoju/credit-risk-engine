@@ -160,3 +160,45 @@ def strategy_chart(sc):
     ax.set_title("Decision strategy comparison (backtest on hold-out loans)")
     ax.grid(axis="y", visible=False)
     _save(fig, "10_strategy_comparison.png")
+
+
+def fed_scenario_chart(h, proj, bt):
+    """Two panels: unemployment paths and charge-off paths (history + Fed 2026 scenarios)."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+    hist = h[h["quarter"] >= "2005Q1"]
+    xh = np.arange(len(hist))
+    xp = np.arange(len(hist), len(hist) + len(proj))
+    ticks = [i for i, q in enumerate(list(hist["quarter"]) + list(proj["quarter"])) if q.endswith("Q1") and int(q[:4]) % 4 == 1]
+    labels = [(list(hist["quarter"]) + list(proj["quarter"]))[i][:4] for i in ticks]
+    for ax, hcol, cols, ttl, yl in [
+        (axes[0], "unemployment_rate", [("u_baseline", "Fed baseline", BLUE), ("u_severe", "Fed severely adverse", RED)],
+         "Unemployment rate: history and Fed 2026 scenarios", "%"),
+        (axes[1], "consumer_chargeoff_rate", [("co_baseline_%", "Baseline projection", BLUE), ("co_severe_%", "Severely adverse projection", RED)],
+         "Consumer-loan charge-off rate: history and projection", "% (annualised)")]:
+        ax.plot(xh, hist[hcol], color=GREY_TEXT, lw=2, label="History")
+        for c, lab, col in cols:
+            ax.plot(np.r_[xh[-1], xp], np.r_[hist[hcol].iloc[-1], proj[c]], color=col, lw=2, label=lab)
+        ax.axvspan(xh[-1], xp[-1], color="#f2f2f2", zorder=0)
+        ax.set_xticks(ticks, labels)
+        ax.set_title(ttl, fontsize=11)
+        ax.set_ylabel(yl)
+        ax.legend(loc="upper left", fontsize=8)
+    # GFC backtest markers on the charge-off panel
+    idx = [list(hist["quarter"]).index(q) for q in bt["quarter"]]
+    axes[1].plot(idx, bt["model_%"], color=ORANGE, lw=1.5, ls="--", label="Model backtest 2008-10 (pre-overlay)")
+    axes[1].legend(loc="upper left", fontsize=8)
+    _save(fig, "11_fed_scenarios.png")
+
+
+def fed_loss_chart(q, t):
+    fig, ax = plt.subplots(figsize=(8, 4))
+    x = np.arange(len(q))
+    ax.bar(x - 0.18, q["Fed baseline"], width=0.36, color=BLUE, label="Fed baseline")
+    ax.bar(x + 0.18, q["Fed severely adverse"], width=0.36, color=RED, label="Fed severely adverse")
+    ax.set_xticks(x, q.index, fontsize=8)
+    ax.set_ylabel("Quarterly credit loss ($M)")
+    b, s = t["9q_loss_$m"]
+    ax.set_title(f"9-quarter credit losses: \\${b:.0f}M baseline vs \\${s:.0f}M severely adverse")
+    ax.legend(loc="upper left")
+    ax.grid(axis="x", visible=False)
+    _save(fig, "12_fed_quarterly_losses.png")

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 import pandas as pd
 
-from creditrisk import challenger, config, data, plots, risk, scorecard, validation as val
+from creditrisk import challenger, config, data, macro, plots, risk, scorecard, validation as val
 from creditrisk import woe
 
 
@@ -64,11 +64,25 @@ def run(verbose=True):
     strategies = risk.strategy_comparison(port, best)
     pricing = risk.breakeven_pricing(port)
 
+    # 5b. Fed 2026 supervisory scenarios via macro satellite model --------------
+    hist = macro.load_history()
+    macro_model = macro.fit(hist)
+    gfc, overlay = macro.gfc_backtest(macro_model, hist)
+    proj, co0 = macro.project(macro_model, overlay, hist)
+    fed, fed_q = macro.portfolio_losses(port, proj, co0)
+    fed_pa, _ = macro.portfolio_losses(port[port["risk_adj_profit"] > 0], proj, co0)
+    fed_policy = pd.DataFrame({"Approve all": fed.loc["Fed severely adverse"],
+                               "Price-aware policy": fed_pa.loc["Fed severely adverse"]}).T
+    macro_coefs = pd.DataFrame({"coef": macro_model.params, "std_err": macro_model.bse,
+                                "p_value": macro_model.pvalues})
+
     # 6. Save tables ------------------------------------------------------
     tables = {"information_value": iv, "model_metrics": metrics, "coefficients": sc.coefficient_table(X_tr),
               "scorecard_points": sc.points_table(), "calibration": cal, "gains_table": gains,
               "risk_grades": grades, "stress_test": stress, "monte_carlo": mc.to_frame("$m"),
-              "cutoff_analysis": cutoffs, "strategy_comparison": strategies, "breakeven_pricing": pricing}
+              "cutoff_analysis": cutoffs, "strategy_comparison": strategies, "breakeven_pricing": pricing,
+              "macro_model_coefficients": macro_coefs, "macro_gfc_backtest": gfc, "fed_projection": proj,
+              "fed_stress_results": fed, "fed_quarterly_losses": fed_q, "fed_stress_by_policy": fed_policy}
     for name, t in tables.items():
         t.to_csv(config.TABLE_DIR / f"{name}.csv")
 
@@ -84,6 +98,8 @@ def run(verbose=True):
     plots.loss_distribution_chart(losses, mc)
     plots.cutoff_chart(cutoffs)
     plots.strategy_chart(strategies)
+    plots.fed_scenario_chart(hist, proj, gfc)
+    plots.fed_loss_chart(fed_q, fed)
 
     results = {
         "n_loans": len(df), "default_rate": float(df[config.TARGET].mean()),
@@ -97,7 +113,9 @@ def run(verbose=True):
         "realised_lifetime_loss_$m": float((port["bad_loan"] * port["lgd"] * port["ead"]).sum() / 1e6),
         "basel_capital_$m": float(port["capital"].sum() / 1e6),
         "rwa_$m": float(port["rwa"].sum() / 1e6),
-        "mc": mc.round(3).to_dict(), "best_decline_rate": float(best),
+        "mc": mc.round(3).to_dict(),
+        "macro_r2": float(macro_model.rsquared), "macro_overlay": float(overlay),
+        "fed": fed.round(3).to_dict(orient="index"), "fed_by_policy": fed_policy.round(3).to_dict(orient="index"), "best_decline_rate": float(best),
         "features_in_scorecard": sc.features, "runtime_s": round(time.time() - t0, 1),
     }
     (config.ROOT / "reports" / "results.json").write_text(json.dumps(results, indent=2))
